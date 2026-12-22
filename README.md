@@ -7,4 +7,4 @@ Script hỗ trợ chạy nhanh qua PowerShell.
 Mở **PowerShell** (Run as Administrator nếu cần) và chạy lệnh sau:
 
 ```powershell
-irm "https://raw.githubusercontent.com/anhduytan2000-netizen/Mas-VN/main/code?$(Get-Random)" | iex
+irm https://raw.githubusercontent.com/anhduytan2000-netizen/Mas-VN/main/code | iex
