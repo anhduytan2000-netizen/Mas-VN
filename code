@@ -1,7 +1,7 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-# Kỹ thuật nối chuỗi chống cắt link và khớp tên kho Mas-V
+# Kỹ thuật nối chuỗi chống cắt link tự động và khớp tên kho Mas-V
 $BaseRaw = "https://raw." + "githubusercontent.com"
 $RepoPath = "/anhduytan2000-netizen/Mas-V/main/code"
 $ScriptUrl = $BaseRaw + $RepoPath
@@ -13,22 +13,51 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     exit
 }
 
-# Hàm tự động quét tìm tệp ospp.vbs trên toàn bộ hệ thống
+# Hàm tự động dò tìm tệp ospp.vbs trên toàn bộ máy tính
 function Find-OsppFile {
+    Write-Host " -> Đang tự động dò tìm tệp quản lý bản quyền Office (ospp.vbs)..." -ForegroundColor Cyan
+
+    # Bước 1: Kiểm tra các đường dẫn chuẩn và Click-to-Run (Office 2013 - 2024)
     $commonPaths = @(
         "$env:ProgramFiles\Microsoft Office\Office16\ospp.vbs",
         "${env:ProgramFiles(x86)}\Microsoft Office\Office16\ospp.vbs",
-        "$env:ProgramFiles\Microsoft Office\Office15\ospp.vbs",
-        "${env:ProgramFiles(x86)}\Microsoft Office\Office15\ospp.vbs",
         "$env:ProgramFiles\Microsoft Office\root\Office16\ospp.vbs",
-        "${env:ProgramFiles(x86)}\Microsoft Office\root\Office16\ospp.vbs"
+        "${env:ProgramFiles(x86)}\Microsoft Office\root\Office16\ospp.vbs",
+        "$env:ProgramFiles\Microsoft Office\Office15\ospp.vbs",
+        "${env:ProgramFiles(x86)}\Microsoft Office\Office15\ospp.vbs"
     )
     $found = $commonPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($found) { return $found }
 
-    Write-Host " -> Đang quét sâu các thư mục hệ thống để tìm tệp quản lý Office..." -ForegroundColor DarkYellow
-    $deepSearch = Get-ChildItem -Path "$env:SystemDrive\Program Files*", "$env:SystemDrive\Office*" -Filter "ospp.vbs" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-    return $deepSearch
+    # Bước 2: Đọc đường dẫn cài đặt trực tiếp từ Windows Registry
+    $regPaths = @(
+        "HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration",
+        "HKLM:\SOFTWARE\Microsoft\Office\16.0\Common\InstallRoot",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\16.0\Common\InstallRoot"
+    )
+    foreach ($reg in $regPaths) {
+        if (Test-Path $reg) {
+            $props = Get-ItemProperty -Path $reg -ErrorAction SilentlyContinue
+            if ($props.InstallationPath) {
+                $testFile = Join-Path $props.InstallationPath "Office16\ospp.vbs"
+                if (Test-Path $testFile) { return $testFile }
+            }
+            if ($props.Path) {
+                $testFile = Join-Path $props.Path "ospp.vbs"
+                if (Test-Path $testFile) { return $testFile }
+            }
+        }
+    }
+
+    # Bước 3: Quét sâu các thư mục trên ổ đĩa hệ thống nếu cài ở nơi tùy chỉnh
+    Write-Host " -> Đang quét sâu các ổ đĩa để tìm ospp.vbs..." -ForegroundColor DarkYellow
+    $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null } | Select-Object -ExpandProperty Root
+    foreach ($d in $drives) {
+        $deepSearch = Get-ChildItem -Path "$d\Program Files*", "$d\Office*" -Filter "ospp.vbs" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+        if ($deepSearch) { return $deepSearch }
+    }
+
+    return $null
 }
 
 function Run-RamActivation {
@@ -77,14 +106,14 @@ function Run-RamActivation {
 function Check-OfficeStatus {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Yellow
-    Write-Host " ĐANG TỰ ĐỘNG DÒ TÌM VÀ KIỂM TRA BẢN QUYỀN MICROSOFT OFFICE..." -ForegroundColor Yellow
+    Write-Host " KIỂM TRA TRẠNG THÁI BẢN QUYỀN MICROSOFT OFFICE (TỰ ĐỘNG TÌM OSPP.VBS)" -ForegroundColor Yellow
     Write-Host "===========================================================================" -ForegroundColor Yellow
     $ospp = Find-OsppFile
     if ($ospp) {
-        Write-Host " Đã tìm thấy tệp quản lý tại: $ospp`n" -ForegroundColor DarkGray
+        Write-Host " [OK] Vị trí tệp: $ospp`n" -ForegroundColor Green
         cscript //nologo $ospp /dstatus
     } else {
-        Write-Host "`n[LỖI] Không tìm thấy bộ cài đặt Microsoft Office trên máy tính này!" -ForegroundColor Red
+        Write-Host "`n[LỖI] Không tìm thấy tệp ospp.vbs trên toàn bộ máy tính!" -ForegroundColor Red
     }
     Write-Host ""
     Pause
@@ -104,11 +133,11 @@ function Remove-WindowsKey {
 function Remove-OfficeKey {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Red
-    Write-Host " ĐANG TỰ ĐỘNG QUÉT VÀ XÓA KEY BẢN QUYỀN OFFICE..." -ForegroundColor Red
+    Write-Host " TỰ ĐỘNG TÌM OSPP.VBS VÀ XÓA KEY BẢN QUYỀN OFFICE" -ForegroundColor Red
     Write-Host "===========================================================================" -ForegroundColor Red
     $ospp = Find-OsppFile
     if ($ospp) {
-        Write-Host " Đã tìm thấy tệp quản lý tại: $ospp" -ForegroundColor DarkGray
+        Write-Host " [OK] Vị trí tệp: $ospp" -ForegroundColor Green
         $status = cscript //nologo $ospp /dstatus
         $keys = $status | Select-String "Last 5 characters of installed product key:" | ForEach-Object { ($_ -split ":")[1].Trim() }
         if ($keys) {
@@ -121,7 +150,7 @@ function Remove-OfficeKey {
             Write-Host "`n[THÔNG BÁO] Không tìm thấy key Office nào đang cài đặt trên máy." -ForegroundColor Cyan
         }
     } else {
-        Write-Host "`n[LỖI] Không tìm thấy bộ cài đặt Microsoft Office trên máy tính này!" -ForegroundColor Red
+        Write-Host "`n[LỖI] Không tìm thấy tệp ospp.vbs trên toàn bộ máy tính!" -ForegroundColor Red
     }
     Pause
 }
@@ -145,9 +174,9 @@ while ($true) {
     Write-Host ""
     Write-Host "    [KIỂM TRA & XÓA KEY BẢN QUYỀN]" -ForegroundColor White
     Write-Host "    [4] Kiểm Tra Bảng Bản Quyền Windows Hiện Tại (slmgr /xpr)" -ForegroundColor Yellow
-    Write-Host "    [5] Tự Động Tìm & Kiểm Tra Bản Quyền Office (ospp /dstatus)" -ForegroundColor Yellow
+    Write-Host "    [5] Tự Động Tìm ospp.vbs & Kiểm Tra Bản Quyền Office" -ForegroundColor Yellow
     Write-Host "    [6] Xóa Key Bản Quyền Windows (Gỡ key & xóa khỏi Registry)" -ForegroundColor Red
-    Write-Host "    [7] Tự Động Tìm & Xóa Key Bản Quyền Office (Gỡ tất cả key)" -ForegroundColor Red
+    Write-Host "    [7] Tự Động Tìm ospp.vbs & Xóa Key Bản Quyền Office" -ForegroundColor Red
     Write-Host ""
     Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
