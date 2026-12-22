@@ -25,7 +25,7 @@ irm "https://raw.githubusercontent.com/anhduytan2000-netizen/Mas-VN/main/code?$(
 
 ## ⚠️ Lưu ý và Cảnh báo quan trọng
 
-* **Đồng bộ tên kho lưu trữ:** Hãy đảm bảo dòng `$RepoPath` bên trong file `code` của bạn cũng được sửa thành `"/anhduytan2000-netizen/Mas-VN/main/code"` để khớp hoàn toàn với tên kho **`Mas-VN`** này.
+
 * **Trình diệt virus:** Do chạy hoàn toàn trên bộ nhớ RAM và không ghi file `.cmd` xuống ổ cứng, công cụ hạn chế tối đa việc bị phần mềm bảo mật (như Bitdefender) chặn nhầm.
 * **Miễn trừ trách nhiệm & Bản quyền:** Dự án chỉ phục vụ mục đích học tập, nghiên cứu kỹ thuật quản trị hệ thống cá nhân. Việc sử dụng các công cụ kích hoạt không chính thức có thể vi phạm điều khoản sử dụng dịch vụ của Microsoft.
 
