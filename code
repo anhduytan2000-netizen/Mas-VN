@@ -19,13 +19,13 @@ function Run-RamActivation {
     )
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor DarkGray
-    Write-Host " Đang kích hoạt $TargetName trên bộ nhớ RAM..." -ForegroundColor Yellow
-    Write-Host " Vui lòng chờ trong giây lát, không tắt cửa sổ này!" -ForegroundColor Cyan
+    Write-Host " Đang kết nối tới MAS và tự động kích hoạt $TargetName trên RAM..." -ForegroundColor Yellow
+    Write-Host " Vui lòng chờ trong giây lát, hệ thống đang xử lý tự động!" -ForegroundColor Cyan
     Write-Host "===========================================================================" -ForegroundColor DarkGray
     Write-Host ""
 
     try {
-        # Tải trực tiếp mã nguồn vào biến trên RAM (Không tạo file trên ổ cứng)
+        # Nạp trực tiếp mã nguồn từ kho MAS vào RAM (Không tạo file trên ổ cứng)
         $scriptCode = Invoke-RestMethod -Uri $MasWebUrl -ErrorAction Stop
     } catch {
         Write-Host " -> Kết nối trực tiếp bị chặn, đang tự động vượt chặn qua DoH 1.1.1.1..." -ForegroundColor DarkYellow
@@ -33,17 +33,19 @@ function Run-RamActivation {
     }
 
     if ($scriptCode) {
-        # Truyền tham số chạy tự động vào bộ nhớ RAM và thực thi
-        $env:MAS_ARGS = $MasArg
-        Invoke-Expression $scriptCode
-        Remove-Item Env:\MAS_ARGS -ErrorAction SilentlyContinue
+        # Thực thi trực tiếp khối lệnh trên RAM và truyền tham số tự động kích hoạt
+        if ($MasArg -ne "") {
+            & ([scriptblock]::Create($scriptCode)) $MasArg
+        } else {
+            & ([scriptblock]::Create($scriptCode))
+        }
 
         Write-Host ""
         Write-Host "===========================================================================" -ForegroundColor Green
-        Write-Host " [THÀNH CÔNG] Đã kích hoạt thành công $TargetName!" -ForegroundColor Green
+        Write-Host " [THÀNH CÔNG] Đã hoàn tất kích hoạt $TargetName!" -ForegroundColor Green
         Write-Host "===========================================================================" -ForegroundColor Green
         
-        # Nếu là kích hoạt Windows, tự động kiểm tra và hiện bảng thông báo bản quyền của Windows
+        # Tự động bật hộp thoại xác nhận bản quyền của Windows sau khi kích hoạt xong
         if ($MasArg -eq "/HWID") {
             Write-Host " Đang mở bảng xác nhận bản quyền Windows..." -ForegroundColor Cyan
             Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
@@ -56,19 +58,19 @@ function Run-RamActivation {
 }
 
 $WinEdition = (Get-CimInstance Win32_OperatingSystem).Caption
-$Host.UI.RawUI.WindowTitle = "MAS - Kích Hoạt Trên RAM (anhduytan2000-netizen)"
+$Host.UI.RawUI.WindowTitle = "MAS - Tự Động Kích Hoạt Trên RAM (anhduytan2000-netizen)"
 
 while ($true) {
     Clear-Host
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    HỆ THỐNG KÍCH HOẠT BẢN QUYỀN TRỰC TIẾP TRÊN RAM (100% KHÔNG FILE RÁC)" -ForegroundColor Green
+    Write-Host "    HỆ THỐNG TỰ ĐỘNG KÍCH HOẠT BẢN QUYỀN TRÊN RAM (100% KHÔNG FILE RÁC)" -ForegroundColor Green
     Write-Host "    Hệ điều hành hiện tại : $WinEdition" -ForegroundColor Cyan
     Write-Host "    Tác giả menu         : anhduytan2000-netizen" -ForegroundColor Gray
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    [1] Kích Hoạt Windows Vĩnh Viễn (Tự động chạy HWID trên RAM)" -ForegroundColor Green
-    Write-Host "    [2] Kích Hoạt Office Vĩnh Viễn (Tự động chạy Ohook trên RAM)" -ForegroundColor Green
+    Write-Host "    [1] Tự Động Kích Hoạt Windows Vĩnh Viễn (HWID trên RAM)" -ForegroundColor Green
+    Write-Host "    [2] Tự Động Kích Hoạt Office Vĩnh Viễn (Ohook trên RAM)" -ForegroundColor Green
     Write-Host "    [3] Mở Menu Đầy Đủ Của MAS Trên RAM"
     Write-Host "    [4] Kiểm Tra Bảng Bản Quyền Windows Hiện Tại (slmgr /xpr)" -ForegroundColor Yellow
     Write-Host ""
