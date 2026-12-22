@@ -13,53 +13,6 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     exit
 }
 
-# Hàm tự động dò tìm tệp ospp.vbs trên toàn bộ máy tính
-function Find-OsppFile {
-    Write-Host " -> Đang tự động dò tìm tệp quản lý bản quyền Office (ospp.vbs)..." -ForegroundColor Cyan
-
-    # Bước 1: Kiểm tra các đường dẫn chuẩn và Click-to-Run (Office 2013 - 2024)
-    $commonPaths = @(
-        "$env:ProgramFiles\Microsoft Office\Office16\ospp.vbs",
-        "${env:ProgramFiles(x86)}\Microsoft Office\Office16\ospp.vbs",
-        "$env:ProgramFiles\Microsoft Office\root\Office16\ospp.vbs",
-        "${env:ProgramFiles(x86)}\Microsoft Office\root\Office16\ospp.vbs",
-        "$env:ProgramFiles\Microsoft Office\Office15\ospp.vbs",
-        "${env:ProgramFiles(x86)}\Microsoft Office\Office15\ospp.vbs"
-    )
-    $found = $commonPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($found) { return $found }
-
-    # Bước 2: Đọc đường dẫn cài đặt trực tiếp từ Windows Registry
-    $regPaths = @(
-        "HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration",
-        "HKLM:\SOFTWARE\Microsoft\Office\16.0\Common\InstallRoot",
-        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\16.0\Common\InstallRoot"
-    )
-    foreach ($reg in $regPaths) {
-        if (Test-Path $reg) {
-            $props = Get-ItemProperty -Path $reg -ErrorAction SilentlyContinue
-            if ($props.InstallationPath) {
-                $testFile = Join-Path $props.InstallationPath "Office16\ospp.vbs"
-                if (Test-Path $testFile) { return $testFile }
-            }
-            if ($props.Path) {
-                $testFile = Join-Path $props.Path "ospp.vbs"
-                if (Test-Path $testFile) { return $testFile }
-            }
-        }
-    }
-
-    # Bước 3: Quét sâu các thư mục trên ổ đĩa hệ thống nếu cài ở nơi tùy chỉnh
-    Write-Host " -> Đang quét sâu các ổ đĩa để tìm ospp.vbs..." -ForegroundColor DarkYellow
-    $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null } | Select-Object -ExpandProperty Root
-    foreach ($d in $drives) {
-        $deepSearch = Get-ChildItem -Path "$d\Program Files*", "$d\Office*" -Filter "ospp.vbs" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-        if ($deepSearch) { return $deepSearch }
-    }
-
-    return $null
-}
-
 function Run-RamActivation {
     param (
         [string]$TargetName,
@@ -103,17 +56,30 @@ function Run-RamActivation {
     Pause
 }
 
-function Check-OfficeStatus {
+# Kiểm tra bản quyền Office trực tiếp qua WMI (Không cần tệp ospp.vbs)
+function Check-OfficeWMI {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Yellow
-    Write-Host " KIỂM TRA TRẠNG THÁI BẢN QUYỀN MICROSOFT OFFICE (TỰ ĐỘNG TÌM OSPP.VBS)" -ForegroundColor Yellow
+    Write-Host " TRẠNG THÁI BẢN QUYỀN OFFICE (QUÉT TRỰC TIẾP QUA HỆ THỐNG WMI)" -ForegroundColor Yellow
     Write-Host "===========================================================================" -ForegroundColor Yellow
-    $ospp = Find-OsppFile
-    if ($ospp) {
-        Write-Host " [OK] Vị trí tệp: $ospp`n" -ForegroundColor Green
-        cscript //nologo $ospp /dstatus
+    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct | Where-Object { $_.Name -like "*Office*" -and $_.PartialProductKey }
+    
+    if ($officeLicenses) {
+        foreach ($lic in $officeLicenses) {
+            $statusText = switch ($lic.LicenseStatus) {
+                0 { "Chưa kích hoạt (Unlicensed)" }
+                1 { "Đã kích hoạt vĩnh viễn / Hợp lệ (Licensed)" }
+                2 { "Đang trong thời gian dùng thử (OOBGrace)" }
+                5 { "Thông báo hết hạn (Notification)" }
+                default { "Trạng thái khác ($($lic.LicenseStatus))" }
+            }
+            Write-Host " Tên gói   : $($lic.Name)" -ForegroundColor Cyan
+            Write-Host " Key cuối  : XXXXX-XXXXX-XXXXX-XXXXX-$($lic.PartialProductKey)" -ForegroundColor White
+            Write-Host " Tình trạng: $statusText" -ForegroundColor Green
+            Write-Host "---------------------------------------------------------------------------" -ForegroundColor DarkGray
+        }
     } else {
-        Write-Host "`n[LỖI] Không tìm thấy tệp ospp.vbs trên toàn bộ máy tính!" -ForegroundColor Red
+        Write-Host "`n[THÔNG BÁO] Không tìm thấy gói bản quyền Office nào đang nạp key trên máy!" -ForegroundColor Cyan
     }
     Write-Host ""
     Pause
@@ -130,27 +96,22 @@ function Remove-WindowsKey {
     Pause
 }
 
-function Remove-OfficeKey {
+# Xóa key Office trực tiếp qua WMI (Không cần tìm ospp.vbs)
+function Remove-OfficeWMI {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Red
-    Write-Host " TỰ ĐỘNG TÌM OSPP.VBS VÀ XÓA KEY BẢN QUYỀN OFFICE" -ForegroundColor Red
+    Write-Host " ĐANG QUÉT VÀ XÓA KEY BẢN QUYỀN OFFICE TRỰC TIẾP QUA WMI..." -ForegroundColor Red
     Write-Host "===========================================================================" -ForegroundColor Red
-    $ospp = Find-OsppFile
-    if ($ospp) {
-        Write-Host " [OK] Vị trí tệp: $ospp" -ForegroundColor Green
-        $status = cscript //nologo $ospp /dstatus
-        $keys = $status | Select-String "Last 5 characters of installed product key:" | ForEach-Object { ($_ -split ":")[1].Trim() }
-        if ($keys) {
-            foreach ($k in $keys) {
-                Write-Host " -> Đang gỡ bỏ key Office có đuôi: $k..." -ForegroundColor Yellow
-                cscript //nologo $ospp /unpkey:$k
-            }
-            Write-Host "`n[HOÀN TẤT] Đã xóa sạch toàn bộ key Office trên máy!" -ForegroundColor Green
-        } else {
-            Write-Host "`n[THÔNG BÁO] Không tìm thấy key Office nào đang cài đặt trên máy." -ForegroundColor Cyan
+    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct | Where-Object { $_.Name -like "*Office*" -and $_.PartialProductKey }
+    
+    if ($officeLicenses) {
+        foreach ($lic in $officeLicenses) {
+            Write-Host " -> Đang gỡ bỏ: $($lic.Name) (Đuôi key: $($lic.PartialProductKey))..." -ForegroundColor Yellow
+            Invoke-CimMethod -InputObject $lic -MethodName UninstallProductKey | Out-Null
         }
+        Write-Host "`n[HOÀN TẤT] Đã xóa sạch toàn bộ key Office khỏi hệ thống!" -ForegroundColor Green
     } else {
-        Write-Host "`n[LỖI] Không tìm thấy tệp ospp.vbs trên toàn bộ máy tính!" -ForegroundColor Red
+        Write-Host "`n[THÔNG BÁO] Không tìm thấy key Office nào để xóa!" -ForegroundColor Cyan
     }
     Pause
 }
@@ -174,9 +135,9 @@ while ($true) {
     Write-Host ""
     Write-Host "    [KIỂM TRA & XÓA KEY BẢN QUYỀN]" -ForegroundColor White
     Write-Host "    [4] Kiểm Tra Bảng Bản Quyền Windows Hiện Tại (slmgr /xpr)" -ForegroundColor Yellow
-    Write-Host "    [5] Tự Động Tìm ospp.vbs & Kiểm Tra Bản Quyền Office" -ForegroundColor Yellow
+    Write-Host "    [5] Tự Động Quét & Kiểm Tra Bản Quyền Office (WMI Hệ Thống)" -ForegroundColor Yellow
     Write-Host "    [6] Xóa Key Bản Quyền Windows (Gỡ key & xóa khỏi Registry)" -ForegroundColor Red
-    Write-Host "    [7] Tự Động Tìm ospp.vbs & Xóa Key Bản Quyền Office" -ForegroundColor Red
+    Write-Host "    [7] Tự Động Quét & Xóa Key Bản Quyền Office (Không cần ospp.vbs)" -ForegroundColor Red
     Write-Host ""
     Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
@@ -189,9 +150,9 @@ while ($true) {
         "2" { Run-RamActivation -TargetName "Office Vĩnh Viễn" -MasArg "/Ohook" }
         "3" { Run-RamActivation -TargetName "Menu Gốc MAS" -MasArg "" }
         "4" { Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr" }
-        "5" { Check-OfficeStatus }
+        "5" { Check-OfficeWMI }
         "6" { Remove-WindowsKey }
-        "7" { Remove-OfficeKey }
+        "7" { Remove-OfficeWMI }
         "0" { exit }
         default {
             Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 7." -ForegroundColor Red
