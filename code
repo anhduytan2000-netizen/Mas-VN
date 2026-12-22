@@ -1,9 +1,10 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-# Kỹ thuật nối chuỗi chống cắt link tự động
+# Kỹ thuật nối chuỗi chống cắt link và khớp tên kho Mas-V
 $BaseRaw = "https://raw." + "githubusercontent.com"
-$ScriptUrl = "$BaseRaw/anhduytan2000-netizen/mas-vn/main/code"
+$RepoPath = "/anhduytan2000-netizen/Mas-V/main/code"
+$ScriptUrl = $BaseRaw + $RepoPath
 $MasWebUrl = "https://get." + "activated.win"
 
 # Tự động xin quyền Quản trị viên (Administrator)
