@@ -1,138 +1,93 @@
-# ==============================================================================
-# TÊN DỰ ÁN: MAS-VN (Giao diện Tiếng Việt cho Microsoft Activation Scripts)
-# TÁC GIẢ MENU: anhduytan2000-netizen | NGUỒN LÕI: massgravel (GitHub Chính Thức)
-# ==============================================================================
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-$ScriptUrl = "https://raw.githubusercontent.com/anhduytan2000-netizen/mas-vn/main/code"
-$MasGitUrl = "https://raw.githubusercontent.com/massgravel/Microsoft-Activation-Scripts/master/MAS/All-In-One-Version-KL/MAS_AIO.cmd"
+# Kỹ thuật nối chuỗi chống cắt link tự động
+$BaseRaw = "https://raw." + "githubusercontent.com"
+$ScriptUrl = "$BaseRaw/anhduytan2000-netizen/mas-vn/main/code"
+$MasGitUrl = "$BaseRaw/massgravel/Microsoft-Activation-Scripts/master/MAS/All-In-One-Version-KL/MAS_AIO.cmd"
+$MasWebUrl = "https://get." + "activated.win"
 
-# Tự động kiểm tra và yêu cầu quyền Quản trị viên (Administrator)
+# Tự động xin quyền Quản trị viên (Administrator)
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host "Đang yêu cầu quyền Quản trị viên (Administrator)..." -ForegroundColor Yellow
     Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; irm '$ScriptUrl' | iex`"" -Verb RunAs
     exit
 }
 
-# Hàm lấy thông tin phiên bản MAS mới nhất từ GitHub
-function Get-MasVersion {
-    try {
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/massgravel/Microsoft-Activation-Scripts/releases/latest" -TimeoutSec 3
-        return $release.tag_name
-    } catch {
-        return "Không rõ (Lỗi mạng / Giới hạn API)"
-    }
-}
-
-# Hàm tải tệp có hỗ trợ vượt chặn DNS qua giao thức DoH
-function Download-MasFile {
-    param ([string]$Destination)
-    try {
-        Invoke-RestMethod -Uri $MasGitUrl -OutFile $Destination -ErrorAction Stop
-    } catch {
-        Write-Host " -> Kết nối trực tiếp bị chặn, đang chuyển sang phương thức dự phòng..." -ForegroundColor DarkYellow
-        curl.exe -s --doh-url https://1.1.1.1/dns-query $MasGitUrl -o $Destination
-    }
-}
-
-# Hàm thực thi kịch bản từ kho GitHub chính thức của MAS
-function Invoke-MasAction {
-    param (
-        [string]$ActionName,
-        [string]$Argument = ""
-    )
+function Run-MasSource {
+    param ([string]$Title, [string]$Arg = "")
     Clear-Host
-    Write-Host "===========================================================================" -ForegroundColor DarkGray
-    Write-Host " Đang thực hiện: $ActionName" -ForegroundColor Cyan
-    Write-Host "===========================================================================" -ForegroundColor DarkGray
-    $tempFile = "$env:TEMP\MAS_AIO_Exec.cmd"
+    Write-Host "Đang thực hiện: $Title..." -ForegroundColor Cyan
+    $f = "$env:TEMP\MAS_Run.cmd"
     try {
-        Write-Host "[1/3] Đang tải mã nguồn gốc từ kho GitHub massgravel..." -ForegroundColor Yellow
-        Download-MasFile -Destination $tempFile
-        if (-not (Test-Path $tempFile) -or (Get-Item $tempFile).Length -lt 1000) {
-            throw "Tệp tải về bị rỗng hoặc đã bị Bitdefender chặn/xóa ngay lập tức!"
-        }
-        Write-Host "[2/3] Đang khởi chạy tiến trình xử lý..." -ForegroundColor Green
-        if ($Argument -ne "") {
-            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$tempFile`" $Argument" -Wait
-        } else {
-            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$tempFile`"" -Wait
-        }
-        Write-Host "[3/3] Đang dọn dẹp tệp tạm thời trên ổ cứng..." -ForegroundColor DarkCyan
-        Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
-        Write-Host "`n[HOÀN TẤT] Tiến trình đã kết thúc!" -ForegroundColor Green
+        Write-Host "[1/2] Đang tải mã nguồn từ kho GitHub chính thức..." -ForegroundColor Yellow
+        Invoke-RestMethod -Uri $MasGitUrl -OutFile $f -ErrorAction Stop
     } catch {
-        Write-Host "`n[LỖI] Chi tiết nguyên nhân: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host " -> Kho GitHub bị chặn, đang chuyển sang nguồn massgrave.dev..." -ForegroundColor DarkYellow
+        try {
+            Invoke-RestMethod -Uri $MasWebUrl -OutFile $f -ErrorAction Stop
+        } catch {
+            Write-Host " -> Đang dùng giao thức DoH 1.1.1.1 để vượt chặn..." -ForegroundColor DarkYellow
+            curl.exe -s --doh-url https://1.1.1 $MasWebUrl -o $f
+        }
+    }
+
+    if (Test-Path $f) {
+        Write-Host "[2/2] Đang khởi chạy tiến trình..." -ForegroundColor Green
+        if ($Arg -ne "") { Start-Process "cmd.exe" "/c `"$f`" $Arg" -Wait }
+        else { Start-Process "cmd.exe" "/c `"$f`"" -Wait }
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "`n[LỖI] Tệp không tồn tại! Bitdefender đã xóa tệp ngay khi tải về." -ForegroundColor Red
     }
     Pause
 }
 
-$MasVer = Get-MasVersion
-$WinEdition = (Get-CimInstance Win32_OperatingSystem).Caption
-$Host.UI.RawUI.WindowTitle = "MAS $MasVer - Giao Diện Tiếng Việt (anhduytan2000-netizen)"
+$Host.UI.RawUI.WindowTitle = "MAS - Giao Diện Tiếng Việt (GitHub & massgrave.dev)"
 
 while ($true) {
     Clear-Host
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
     Write-Host "    MICROSOFT ACTIVATION SCRIPTS (MAS) - GIAO DIỆN TIẾNG VIỆT" -ForegroundColor Green
-    Write-Host "    Phiên bản MAS : $MasVer" -ForegroundColor Cyan
-    Write-Host "    Hệ điều hành  : $WinEdition" -ForegroundColor Gray
+    Write-Host "    Nguồn tích hợp: Kho GitHub & massgrave.dev | Menu: anhduytan2000-netizen" -ForegroundColor Cyan
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    [CÁC PHƯƠNG THỨC KÍCH HOẠT VĨNH VIỄN]" -ForegroundColor White
-    Write-Host "    [1] Kích Hoạt Windows Vĩnh Viễn (Tự động chạy HWID)" -ForegroundColor Green
-    Write-Host "    [2] Kích Hoạt Office Vĩnh Viễn (Tự động chạy Ohook)" -ForegroundColor Green
-    Write-Host "    [3] Kích Hoạt Mở Rộng Windows / Office / ESU (TSforge)" -ForegroundColor Green
-    Write-Host ""
-    Write-Host "    [TIỆN ÍCH QUẢN LÝ & HỆ THỐNG]" -ForegroundColor White
-    Write-Host "    [4] Mở Giao Diện Menu Đầy Đủ Của MAS (Bản gốc từ GitHub)"
+    Write-Host "    [1] Kích Hoạt Nhanh Windows Vĩnh Viễn (Tự động chạy HWID)" -ForegroundColor Green
+    Write-Host "    [2] Kích Hoạt Nhanh Office Vĩnh Viễn (Tự động chạy Ohook)" -ForegroundColor Green
+    Write-Host "    [3] Mở Menu Đầy Đủ Của MAS (Từ GitHub / massgrave.dev)"
+    Write-Host "    [4] Chạy Trực Tiếp Trên RAM Từ massgrave.dev (Không lưu file tạm)" -ForegroundColor Cyan
     Write-Host "    [5] Tải File MAS_AIO.cmd Về Desktop (Lưu trữ dùng Offline)"
     Write-Host "    [6] Mở CMD Quyền Administrator & Kiểm Tra Bản Quyền Windows" -ForegroundColor Yellow
-    Write-Host "    [7] Mở Kho Lưu Trữ GitHub Chính Thức Của MAS Trên Trình Duyệt"
     Write-Host ""
     Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-
+    
     $choice = Read-Host "    Nhập số tương ứng và bấm Enter"
 
     switch ($choice) {
-        "1" { Invoke-MasAction -ActionName "Kích hoạt Windows Vĩnh Viễn (HWID)" -Argument "/HWID" }
-        "2" { Invoke-MasAction -ActionName "Kích hoạt Office Vĩnh Viễn (Ohook)" -Argument "/Ohook" }
-        "3" { Invoke-MasAction -ActionName "Kích hoạt Mở Rộng (TSforge)" -Argument "/Z-Windows" }
-        "4" { Invoke-MasAction -ActionName "Mở Menu Gốc Của MAS" }
+        "1" { Run-MasSource -Title "Kích hoạt Windows Vĩnh Viễn (HWID)" -Arg "/HWID" }
+        "2" { Run-MasSource -Title "Kích hoạt Office Vĩnh Viễn (Ohook)" -Arg "/Ohook" }
+        "3" { Run-MasSource -Title "Mở Menu Đầy Đủ MAS" }
+        "4" {
+            Clear-Host
+            Write-Host "Đang nạp trực tiếp từ massgrave.dev vào RAM (Tránh Bitdefender xóa file)..." -ForegroundColor Cyan
+            irm $MasWebUrl | iex
+            Pause
+        }
         "5" {
             Clear-Host
-            Write-Host "Đang tải tệp MAS_AIO.cmd ($MasVer) về màn hình Desktop..." -ForegroundColor Cyan
             $dest = "$env:USERPROFILE\Desktop\MAS_AIO.cmd"
-            try {
-                Download-MasFile -Destination $dest
-                if (Test-Path $dest) {
-                    Write-Host "`n[THÀNH CÔNG] Đã lưu tệp MAS_AIO.cmd tại Desktop!" -ForegroundColor Green
-                }
-            } catch {
-                Write-Host "`n[LỖI] Không thể lưu tệp. Hãy kiểm tra lại kết nối mạng hoặc Bitdefender." -ForegroundColor Red
-            }
+            try { Invoke-RestMethod -Uri $MasGitUrl -OutFile $dest -ErrorAction Stop }
+            catch { Invoke-RestMethod -Uri $MasWebUrl -OutFile $dest }
+            if (Test-Path $dest) { Write-Host "`n[THÀNH CÔNG] Đã lưu MAS_AIO.cmd tại Desktop!" -ForegroundColor Green }
+            else { Write-Host "`n[LỖI] Bitdefender đã chặn lưu tệp ra Desktop!" -ForegroundColor Red }
             Pause
         }
         "6" {
-            Clear-Host
-            Write-Host "Đang mở cửa sổ CMD quyền Quản trị viên..." -ForegroundColor Yellow
-            Start-Process -FilePath "cmd.exe" -ArgumentList "/k title CMD Admin - Kiem Tra Ban Quyen & echo === TRANG THAI BAN QUYEN WINDOWS === & cscript //nologo %windir%\system32\slmgr.vbs /xpr & echo." -Verb RunAs
+            Start-Process "cmd.exe" "/k title CMD Admin & cscript //nologo %windir%\system32\slmgr.vbs /xpr" -Verb RunAs
         }
-        "7" {
-            Start-Process "https://github.com/massgravel/Microsoft-Activation-Scripts"
-        }
-        "0" {
-            Clear-Host
-            Write-Host "Đã thoát chương trình. Hẹn gặp lại!" -ForegroundColor Cyan
-            exit
-        }
-        default {
-            Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 7." -ForegroundColor Red
-            Start-Sleep -Seconds 1
-        }
+        "0" { exit }
+        default { Write-Host "Lựa chọn không hợp lệ!" -ForegroundColor Red; Start-Sleep -Seconds 1 }
     }
 }
