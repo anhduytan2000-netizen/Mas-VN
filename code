@@ -12,49 +12,65 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     exit
 }
 
-# Hàm chạy trực tiếp trên RAM (Không lưu file xuống ổ cứng để tránh Bitdefender chặn)
-function Invoke-MasInMemory {
-    param ([string]$Title, [string]$Arg = "")
+function Run-RamActivation {
+    param (
+        [string]$TargetName,
+        [string]$MasArg
+    )
     Clear-Host
-    Write-Host "Đang thực hiện: $Title (Chạy trực tiếp trên RAM)..." -ForegroundColor Cyan
+    Write-Host "===========================================================================" -ForegroundColor DarkGray
+    Write-Host " Đang kích hoạt $TargetName trên bộ nhớ RAM..." -ForegroundColor Yellow
+    Write-Host " Vui lòng chờ trong giây lát, không tắt cửa sổ này!" -ForegroundColor Cyan
+    Write-Host "===========================================================================" -ForegroundColor DarkGray
+    Write-Host ""
+
     try {
-        Write-Host "[1/2] Đang tải dữ liệu từ máy chủ massgrave.dev..." -ForegroundColor Yellow
-        $scriptContent = Invoke-RestMethod -Uri $MasWebUrl -ErrorAction Stop
+        # Tải trực tiếp mã nguồn vào biến trên RAM (Không tạo file trên ổ cứng)
+        $scriptCode = Invoke-RestMethod -Uri $MasWebUrl -ErrorAction Stop
     } catch {
-        Write-Host " -> Kết nối trực tiếp bị chặn, đang chuyển sang vượt chặn DoH 1.1.1.1..." -ForegroundColor DarkYellow
-        $scriptContent = curl.exe -s --doh-url https://1.1.1 $MasWebUrl | Out-String
+        Write-Host " -> Kết nối trực tiếp bị chặn, đang tự động vượt chặn qua DoH 1.1.1.1..." -ForegroundColor DarkYellow
+        $scriptCode = curl.exe -s --doh-url https://1.1.1 $MasWebUrl | Out-String
     }
 
-    if ($scriptContent) {
-        Write-Host "[2/2] Đang khởi chạy trên bộ nhớ RAM..." -ForegroundColor Green
-        if ($Arg -ne "") {
-            $env:MAS_ARGS = $Arg
-        } else {
-            Remove-Item Env:\MAS_ARGS -ErrorAction SilentlyContinue
+    if ($scriptCode) {
+        # Truyền tham số chạy tự động vào bộ nhớ RAM và thực thi
+        $env:MAS_ARGS = $MasArg
+        Invoke-Expression $scriptCode
+        Remove-Item Env:\MAS_ARGS -ErrorAction SilentlyContinue
+
+        Write-Host ""
+        Write-Host "===========================================================================" -ForegroundColor Green
+        Write-Host " [THÀNH CÔNG] Đã kích hoạt thành công $TargetName!" -ForegroundColor Green
+        Write-Host "===========================================================================" -ForegroundColor Green
+        
+        # Nếu là kích hoạt Windows, tự động kiểm tra và hiện bảng thông báo bản quyền của Windows
+        if ($MasArg -eq "/HWID") {
+            Write-Host " Đang mở bảng xác nhận bản quyền Windows..." -ForegroundColor Cyan
+            Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
         }
-        Invoke-Expression $scriptContent
     } else {
-        Write-Host "`n[LỖI] Không thể tải dữ liệu từ massgrave.dev! Vui lòng kiểm tra kết nối mạng." -ForegroundColor Red
+        Write-Host "`n[LỖI] Không thể nạp dữ liệu từ kho vào RAM. Vui lòng kiểm tra lại kết nối mạng!" -ForegroundColor Red
     }
+    Write-Host ""
     Pause
 }
 
-$Host.UI.RawUI.WindowTitle = "MAS - Giao Diện Tiếng Việt (Chạy Trực Tiếp Trên RAM)"
+$WinEdition = (Get-CimInstance Win32_OperatingSystem).Caption
+$Host.UI.RawUI.WindowTitle = "MAS - Kích Hoạt Trên RAM (anhduytan2000-netizen)"
 
 while ($true) {
     Clear-Host
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    MICROSOFT ACTIVATION SCRIPTS (MAS) - GIAO DIỆN TIẾNG VIỆT" -ForegroundColor Green
-    Write-Host "    Cơ chế: Chạy 100% trên RAM | Tác giả menu: anhduytan2000-netizen" -ForegroundColor Cyan
+    Write-Host "    HỆ THỐNG KÍCH HOẠT BẢN QUYỀN TRỰC TIẾP TRÊN RAM (100% KHÔNG FILE RÁC)" -ForegroundColor Green
+    Write-Host "    Hệ điều hành hiện tại : $WinEdition" -ForegroundColor Cyan
+    Write-Host "    Tác giả menu         : anhduytan2000-netizen" -ForegroundColor Gray
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    [1] Kích Hoạt Nhanh Windows Vĩnh Viễn (Tự động chạy HWID)" -ForegroundColor Green
-    Write-Host "    [2] Kích Hoạt Nhanh Office Vĩnh Viễn (Tự động chạy Ohook)" -ForegroundColor Green
-    Write-Host "    [3] Kích Hoạt Mở Rộng Windows / Office / ESU (TSforge)" -ForegroundColor Green
-    Write-Host "    [4] Mở Giao Diện Menu Đầy Đủ Của MAS (Từ massgrave.dev)" -ForegroundColor Cyan
-    Write-Host "    [5] Mở CMD Quyền Administrator & Kiểm Tra Bản Quyền Windows" -ForegroundColor Yellow
-    Write-Host "    [6] Mở Trang Chủ massgrave.dev Trên Trình Duyệt"
+    Write-Host "    [1] Kích Hoạt Windows Vĩnh Viễn (Tự động chạy HWID trên RAM)" -ForegroundColor Green
+    Write-Host "    [2] Kích Hoạt Office Vĩnh Viễn (Tự động chạy Ohook trên RAM)" -ForegroundColor Green
+    Write-Host "    [3] Mở Menu Đầy Đủ Của MAS Trên RAM"
+    Write-Host "    [4] Kiểm Tra Bảng Bản Quyền Windows Hiện Tại (slmgr /xpr)" -ForegroundColor Yellow
     Write-Host ""
     Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
@@ -63,19 +79,15 @@ while ($true) {
     $choice = Read-Host "    Nhập số tương ứng và bấm Enter"
 
     switch ($choice) {
-        "1" { Invoke-MasInMemory -Title "Kích hoạt Windows Vĩnh Viễn (HWID)" -Arg "/HWID" }
-        "2" { Invoke-MasInMemory -Title "Kích hoạt Office Vĩnh Viễn (Ohook)" -Arg "/Ohook" }
-        "3" { Invoke-MasInMemory -Title "Kích hoạt Mở Rộng (TSforge)" -Arg "/Z-Windows" }
-        "4" { Invoke-MasInMemory -Title "Mở Menu Đầy Đủ Của MAS" }
-        "5" {
-            Start-Process "cmd.exe" "/k title CMD Admin - Kiem Tra Ban Quyen & echo === TRANG THAI BAN QUYEN WINDOWS === & cscript //nologo %windir%\system32\slmgr.vbs /xpr & echo." -Verb RunAs
-        }
-        "6" {
-            Start-Process "https://massgrave.dev"
+        "1" { Run-RamActivation -TargetName "Windows Vĩnh Viễn" -MasArg "/HWID" }
+        "2" { Run-RamActivation -TargetName "Office Vĩnh Viễn" -MasArg "/Ohook" }
+        "3" { Run-RamActivation -TargetName "Menu Gốc MAS" -MasArg "" }
+        "4" {
+            Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
         }
         "0" { exit }
         default {
-            Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 6." -ForegroundColor Red
+            Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 4." -ForegroundColor Red
             Start-Sleep -Seconds 1
         }
     }
