@@ -1,65 +1,129 @@
-$ScriptUrl = "https://githubusercontent.com"
+# ==============================================================================
+# TÊN DỰ ÁN: MAS-VN (Giao diện Tiếng Việt cho Microsoft Activation Scripts)
+# TÁC GIẢ MENU: anhduytan2000-netizen | NGUỒN LÕI: massgravel (GitHub Chính Thức)
+# ==============================================================================
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 
+$ScriptUrl = "https://githubusercontent.com"
+$MasGitUrl = "https://githubusercontent.com"
+
+# Tự động kiểm tra và yêu cầu quyền Quản trị viên (Administrator)
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`"" -Verb RunAs
+    Write-Host "Đang yêu cầu quyền Quản trị viên (Administrator)..." -ForegroundColor Yellow
+    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; irm '$ScriptUrl' | iex`"" -Verb RunAs
     exit
 }
 
-$Host.UI.RawUI.WindowTitle = "MAS - Giao Dien Tieng Viet (massgrave.dev)"
+# Hàm lấy thông tin phiên bản MAS mới nhất từ GitHub
+function Get-MasVersion {
+    try {
+        $release = Invoke-RestMethod -Uri "https://github.com" -TimeoutSec 3
+        return $release.tag_name
+    } catch {
+        return "Không rõ (Lỗi mạng / Giới hạn API)"
+    }
+}
+
+# Hàm thực thi kịch bản từ kho GitHub chính thức của MAS
+function Invoke-MasAction {
+    param (
+        [string]$ActionName,
+        [string]$Argument = ""
+    )
+    Clear-Host
+    Write-Host "===========================================================================" -ForegroundColor DarkGray
+    Write-Host " Đang thực hiện: $ActionName" -ForegroundColor Cyan
+    Write-Host "===========================================================================" -ForegroundColor DarkGray
+    $tempFile = "$env:TEMP\MAS_AIO_Exec.cmd"
+    try {
+        Write-Host "[1/3] Đang tải mã nguồn gốc từ kho GitHub massgravel..." -ForegroundColor Yellow
+        Invoke-RestMethod -Uri $MasGitUrl -OutFile $tempFile
+        Write-Host "[2/3] Đang khởi chạy tiến trình xử lý..." -ForegroundColor Green
+        if ($Argument -ne "") {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$tempFile`" $Argument" -Wait
+        } else {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$tempFile`"" -Wait
+        }
+        Write-Host "[3/3] Đang dọn dẹp tệp tạm thời trên ổ cứng..." -ForegroundColor DarkCyan
+        Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
+        Write-Host "`n[HOÀN TẤT] Tiến trình đã kết thúc!" -ForegroundColor Green
+    } catch {
+        Write-Host "`n[LỖI] Không thể tải hoặc chạy tệp. Vui lòng kiểm tra mạng hoặc Bitdefender!" -ForegroundColor Red
+    }
+    Pause
+}
+
+$MasVer = Get-MasVersion
+$WinEdition = (Get-CimInstance Win32_OperatingSystem).Caption
+$Host.UI.RawUI.WindowTitle = "MAS $MasVer - Giao Diện Tiếng Việt (anhduytan2000-netizen)"
 
 while ($true) {
     Clear-Host
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    MICROSOFT ACTIVATION SCRIPTS (MAS) - GIAO DIEN TIENG VIET" -ForegroundColor Green
-    Write-Host "    Nguon chinh thuc: massgrave.dev | GitHub: anhduytan2000-netizen" -ForegroundColor Cyan
+    Write-Host "    MICROSOFT ACTIVATION SCRIPTS (MAS) - GIAO DIỆN TIẾNG VIỆT" -ForegroundColor Green
+    Write-Host "    Phiên bản MAS : $MasVer" -ForegroundColor Cyan
+    Write-Host "    Hệ điều hành  : $WinEdition" -ForegroundColor Gray
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    Write-Host "    [1] Chay MAS Truc Tuyen (Khuyen dung - Nhanh nhat)"
-    Write-Host "    [2] Chay MAS Vuot Chan Nha Mang (Dung DoH 1.1.1.1)"
-    Write-Host "    [3] Tai File MAS_AIO.cmd Ve Desktop (Dung Vinh Vien / Offline)"
-    Write-Host "    [4] Mo Trang Chu massgrave.dev Tren Trinh Duyet"
+    Write-Host "    [CÁC PHƯƠNG THỨC KÍCH HOẠT VĨNH VIỄN]" -ForegroundColor White
+    Write-Host "    [1] Kích Hoạt Windows Vĩnh Viễn (Tự động chạy HWID)" -ForegroundColor Green
+    Write-Host "    [2] Kích Hoạt Office Vĩnh Viễn (Tự động chạy Ohook)" -ForegroundColor Green
+    Write-Host "    [3] Kích Hoạt Mở Rộng Windows / Office / ESU (TSforge)" -ForegroundColor Green
     Write-Host ""
-    Write-Host "    [0] Thoat Chuong Trinh" -ForegroundColor Yellow
+    Write-Host "    [TIỆN ÍCH QUẢN LÝ & HỆ THỐNG]" -ForegroundColor White
+    Write-Host "    [4] Mở Giao Diện Menu Đầy Đủ Của MAS (Bản gốc từ GitHub)"
+    Write-Host "    [5] Tải File MAS_AIO.cmd Về Desktop (Lưu trữ dùng Offline)"
+    Write-Host "    [6] Mở CMD Quyền Administrator & Kiểm Tra Bản Quyền Windows" -ForegroundColor Yellow
+    Write-Host "    [7] Mở Kho Lưu Trữ GitHub Chính Thức Của MAS Trên Trình Duyệt"
+    Write-Host ""
+    Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
     
-    $choice = Read-Host "    Nhap so tuong ung va bam Enter"
+    $choice = Read-Host "    Nhập số tương ứng và bấm Enter"
 
     switch ($choice) {
         "1" {
-            Clear-Host
-            Write-Host "Dang ket noi va tai MAS tu get.activated.win..." -ForegroundColor Cyan
-            Write-Host "Luu y: Chon [1] HWID cho Windows hoac [2] Ohook cho Office." -ForegroundColor Yellow
-            irm https://activated.win | iex
-            Pause
+            Invoke-MasAction -ActionName "Kích hoạt Windows Vĩnh Viễn (HWID)" -Argument "/HWID"
         }
         "2" {
-            Clear-Host
-            Write-Host "Dang ket noi qua giao thuc ma hoa DNS (1.1.1.1) de vuot chan..." -ForegroundColor Cyan
-            iex (curl.exe -s --doh-url https://1.1.1 https://activated.win | Out-String)
-            Pause
+            Invoke-MasAction -ActionName "Kích hoạt Office Vĩnh Viễn (Ohook)" -Argument "/Ohook"
         }
         "3" {
+            Invoke-MasAction -ActionName "Kích hoạt Mở Rộng (TSforge)" -Argument "/Z-Windows"
+        }
+        "4" {
+            Invoke-MasAction -ActionName "Mở Menu Gốc Của MAS"
+        }
+        "5" {
             Clear-Host
-            Write-Host "Dang tai ma nguon goc MAS_AIO.cmd ve man hinh Desktop..." -ForegroundColor Cyan
+            Write-Host "Đang tải tệp MAS_AIO.cmd ($MasVer) về màn hình Desktop..." -ForegroundColor Cyan
             $dest = "$env:USERPROFILE\Desktop\MAS_AIO.cmd"
             try {
-                Invoke-RestMethod -Uri "https://activated.win" | Out-File $dest -Encoding ASCII
-                Write-Host "`n[THANH CONG] Da luu file MAS_AIO.cmd tai Desktop!" -ForegroundColor Green
+                Invoke-RestMethod -Uri $MasGitUrl -OutFile $dest
+                Write-Host "`n[THÀNH CÔNG] Đã lưu tệp MAS_AIO.cmd tại Desktop!" -ForegroundColor Green
             } catch {
-                Write-Host "`n[LOI] Khong the tai file. Kiem tra lai ket noi mang hoac trinh diet virus." -ForegroundColor Red
+                Write-Host "`n[LỖI] Không thể lưu tệp. Hãy kiểm tra lại kết nối mạng hoặc trình diệt virus." -ForegroundColor Red
             }
             Pause
         }
-        "4" {
-            Start-Process "https://massgrave.dev"
+        "6" {
+            Clear-Host
+            Write-Host "Đang mở cửa sổ CMD quyền Quản trị viên..." -ForegroundColor Yellow
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/k title CMD Admin - Kiem Tra Ban Quyen & echo === TRANG THAI BAN QUYEN WINDOWS === & cscript //nologo %windir%\system32\slmgr.vbs /xpr & echo." -Verb RunAs
+        }
+        "7" {
+            Start-Process "https://github.com"
         }
         "0" {
+            Clear-Host
+            Write-Host "Đã thoát chương trình. Hẹn gặp lại!" -ForegroundColor Cyan
             exit
         }
         default {
-            Write-Host "Lua chon khong hop le! Vui long nhap lai." -ForegroundColor Red
+            Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 7." -ForegroundColor Red
             Start-Sleep -Seconds 1
         }
     }
