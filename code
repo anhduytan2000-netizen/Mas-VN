@@ -167,6 +167,106 @@ function Remove-OfficeWMI {
     Wait-Key
 }
 
+function Check-LicenseDeepAudit {
+    Clear-Host
+    Write-Host "=== KIỂM TRA NGUỒN GỐC BẢN QUYỀN WINDOWS & OFFICE ===" -ForegroundColor Cyan
+    if (-not (Confirm-Action "Chạy kiểm tra chi tiết OEM/KMS/BIOS mainboard & OSPP.VBS?")) { return }
+
+    $p = Get-CimInstance SoftwareLicensingProduct -Filter "Name like 'Windows%' and PartialProductKey is not null" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $p) {
+        Write-Host "`nKhong tim thay thong tin ban quyen Windows." -ForegroundColor Red
+        Wait-Key
+        return
+    }
+
+    $cs      = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $mb      = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue
+    $bs      = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+    $kms     = $p.Description -match 'KMSCLIENT'
+    $domain  = [bool]$cs.PartOfDomain
+    $bios    = (Get-CimInstance SoftwareLicensingService -ErrorAction SilentlyContinue).OA3xOriginalProductKey
+    $dacbiet = $p.Name -match 'IoT|LTSC|Enterprise'
+
+    $kenh = switch -Regex ($p.Description) {
+        'OEM_DM|OEM_COA|OEM_SLP' { "OEM (giay phep di kem may)" }
+        'RETAIL'                 { "RETAIL (key mua le)" }
+        'VOLUME_KMSCLIENT'       { "VOLUME KMS (doanh nghiep/KMS)" }
+        'VOLUME_MAK'             { "VOLUME MAK (doanh nghiep)" }
+        default                  { "Khong xac dinh" }
+    }
+
+    Write-Host ""
+    Write-Host "San pham        : $($p.Name)"
+    Write-Host "Key dang dung   : *****-*****-*****-*****-$($p.PartialProductKey)"
+    Write-Host "Loai giay phep  : $kenh"
+    Write-Host "Hang may        : $($cs.Manufacturer) - $($cs.Model)"
+    Write-Host "Mainboard       : $($mb.Manufacturer) - $($mb.Product)"
+    Write-Host "BIOS            : $($bs.Manufacturer) $($bs.SMBIOSBIOSVersion)"
+
+    $bios5 = $null
+    if ($bios) {
+        $bios5 = $bios.Substring([Math]::Max(0, $bios.Length - 5))
+        Write-Host "Key mainboard   : *****-*****-*****-*****-$bios5"
+        if ($bios5 -eq $p.PartialProductKey) {
+            Write-Host "So sanh         : Key dang dung KHOP key mainboard" -ForegroundColor Green
+        } else {
+            Write-Host "So sanh         : Key dang dung KHAC key mainboard" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "Key mainboard   : Khong co (nha san xuat khong nhung key)"
+    }
+
+    if ($p.LicenseStatus -eq 0) {
+        Write-Host "Ket qua         : CHUA KICH HOAT BAN QUYEN" -ForegroundColor Red
+    }
+    elseif ($p.LicenseStatus -eq 1) {
+        if ($kms -and -not $domain) {
+            Write-Host "Ket qua         : Nghi ngo dung KMS/crack (kich hoat KMS ngoai domain)" -ForegroundColor Magenta
+        }
+        elseif ($kms -and $domain) {
+            Write-Host "Ket qua         : Kich hoat qua KMS cua to chuc (cong ty/truong hoc)" -ForegroundColor Cyan
+        }
+        elseif ($bios -and $bios5 -eq $p.PartialProductKey) {
+            Write-Host "Ket qua         : DA KICH HOAT CHINH HANG (key khop key mainboard)" -ForegroundColor Green
+        }
+        elseif ($bios -and $bios5 -ne $p.PartialProductKey) {
+            Write-Host "Ket qua         : DA KICH HOAT nhung key KHAC key mainboard - khong xac dinh duoc nguon, hay kiem tra hoa don" -ForegroundColor Yellow
+        }
+        elseif ($dacbiet) {
+            Write-Host "Ket qua         : DA KICH HOAT nhung la ban dac biet (IoT/LTSC/Enterprise) - khong xac dinh duoc nguon, hay kiem tra hoa don" -ForegroundColor Yellow
+        }
+        else {
+            Write-Host "Ket qua         : DA KICH HOAT (nhieu kha nang chinh hang)" -ForegroundColor Green
+        }
+    }
+    else {
+        Write-Host "Ket qua         : Ban quyen co van de (ma trang thai $($p.LicenseStatus))" -ForegroundColor Yellow
+    }
+
+    Write-Host ""
+    Write-Host "--- OFFICE ---"
+
+    $ospp = @(
+        "$env:ProgramFiles\Microsoft Office\Office16\OSPP.VBS",
+        "${env:ProgramFiles(x86)}\Microsoft Office\Office16\OSPP.VBS",
+        "$env:ProgramFiles\Microsoft Office\Office15\OSPP.VBS",
+        "${env:ProgramFiles(x86)}\Microsoft Office\Office15\OSPP.VBS"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if ($ospp) {
+        $kq = & cscript.exe //nologo $ospp /dstatus 2>$null
+        $kq | Where-Object { $_ -match "LICENSE NAME|LICENSE STATUS|Last 5 characters|REMAINING GRACE" } | ForEach-Object { Write-Host $_.Trim() }
+        if (($kq -match "KMS") -and -not $domain) {
+            Write-Host "Ket qua Office  : Nghi ngo dung KMS/crack" -ForegroundColor Magenta
+        }
+    } else {
+        Write-Host "Khong tim thay Office (hoac dung tai khoan Microsoft 365, khong co key)."
+    }
+
+    Write-Host ""
+    Wait-Key
+}
+
 $WinEdition = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
 $Host.UI.RawUI.WindowTitle = "MAS - Quản Lý & Kích Hoạt Trên RAM (anhduytan2000-netizen)"
 
@@ -183,10 +283,11 @@ while ($true) {
     Write-Host "    [5] Quét & kiểm tra bản quyền Office (WMI)" -ForegroundColor Yellow
     Write-Host "    [6] Xóa key Windows" -ForegroundColor Red
     Write-Host "    [7] Quét & xóa key Office (WMI)" -ForegroundColor Red
+    Write-Host "    [8] Kiểm tra nguồn gốc key (OEM/KMS/BIOS & OSPP.VBS)" -ForegroundColor Cyan
     Write-Host "    [0] Thoát" -ForegroundColor DarkYellow
     Write-Host ""
 
-    $choice = (Read-Host "    Chọn (0-7)").Trim()
+    $choice = (Read-Host "    Chọn (0-8)").Trim()
     switch ($choice) {
         "1" { Run-RamActivation -TargetName "Windows Vĩnh Viễn" -MasArg "/HWID" }
         "2" { Run-RamActivation -TargetName "Office Vĩnh Viễn" -MasArg "/Ohook" }
@@ -195,6 +296,7 @@ while ($true) {
         "5" { Check-OfficeWMI }
         "6" { Remove-WindowsKey }
         "7" { Remove-OfficeWMI }
+        "8" { Check-LicenseDeepAudit }
         "0" { return }
         default {
             Write-Host "Lựa chọn không hợp lệ!" -ForegroundColor Red
