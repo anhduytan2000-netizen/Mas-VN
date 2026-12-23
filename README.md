@@ -28,4 +28,4 @@ irm "https://raw.githubusercontent.com/anhduytan2000-netizen/Mas-VN/main/code?$(
 
 * **Trình diệt virus:** Do chạy hoàn toàn trên bộ nhớ RAM và không ghi file `.cmd` xuống ổ cứng, công cụ hạn chế tối đa việc bị phần mềm bảo mật (như Bitdefender) chặn nhầm.
 * **Miễn trừ trách nhiệm & Bản quyền:** Dự án chỉ phục vụ mục đích học tập, nghiên cứu kỹ thuật quản trị hệ thống cá nhân. Việc sử dụng các công cụ kích hoạt không chính thức có thể vi phạm điều khoản sử dụng dịch vụ của Microsoft.
-
+* **Cảnh báo:** Hãy cẩn thận số 6 và số 7 hãy chú ý vào màn hình
