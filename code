@@ -22,6 +22,17 @@ function Wait-Key {
     [void](Read-Host "Nhấn Enter để tiếp tục...")
 }
 
+function Confirm-Action {
+    param([string]$Message)
+    $confirm = (Read-Host " $Message (Y/N)").Trim().ToUpper()
+    if ($confirm -ne "Y") {
+        Write-Host "`n[ĐÃ HỦY] Đã quay lại menu." -ForegroundColor Cyan
+        Wait-Key
+        return $false
+    }
+    return $true
+}
+
 # Tự động xin quyền Quản trị viên (Administrator)
 if (-not (Test-IsAdmin)) {
     $argList = @(
@@ -62,9 +73,17 @@ function Run-RamActivation {
 
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor DarkGray
-    Write-Host " Đang kết nối tới MAS và tự động kích hoạt $TargetName trên RAM..." -ForegroundColor Yellow
-    Write-Host " Vui lòng chờ trong giây lát, hệ thống đang xử lý tự động!" -ForegroundColor Cyan
+    Write-Host " MỤC ĐÍCH: $TargetName" -ForegroundColor Yellow
     Write-Host "===========================================================================" -ForegroundColor DarkGray
+    Write-Host ""
+
+    if (-not (Confirm-Action -Message "Bạn có chắc chắn muốn thực hiện: $TargetName không?")) {
+        return
+    }
+
+    Write-Host ""
+    Write-Host " Đang kết nối tới MAS và tự động thực thi $TargetName trên RAM..." -ForegroundColor Yellow
+    Write-Host " Vui lòng chờ trong giây lát, hệ thống đang xử lý tự động!" -ForegroundColor Cyan
     Write-Host ""
 
     $scriptCode = Get-MasScriptContent -Uri $MasWebUrl
@@ -98,12 +117,33 @@ function Run-RamActivation {
     Wait-Key
 }
 
+function Check-WindowsLicense {
+    Clear-Host
+    Write-Host "===========================================================================" -ForegroundColor Yellow
+    Write-Host " KIỂM TRA BẢN QUYỀN WINDOWS (slmgr /xpr)" -ForegroundColor Yellow
+    Write-Host "===========================================================================" -ForegroundColor Yellow
+    Write-Host ""
+
+    if (-not (Confirm-Action -Message "Bạn có muốn mở bảng kiểm tra bản quyền Windows không?")) {
+        return
+    }
+
+    Start-Process -FilePath "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
+    Wait-Key
+}
+
 function Check-OfficeWMI {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Yellow
     Write-Host " TRẠNG THÁI BẢN QUYỀN OFFICE (QUÉT TRỰC TIẾP QUA HỆ THỐNG WMI)" -ForegroundColor Yellow
     Write-Host "===========================================================================" -ForegroundColor Yellow
+    Write-Host ""
 
+    if (-not (Confirm-Action -Message "Bạn có muốn quét và kiểm tra bản quyền Office không?")) {
+        return
+    }
+
+    Write-Host ""
     $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like "*Office*" -and -not [string]::IsNullOrWhiteSpace($_.PartialProductKey) }
 
@@ -140,10 +180,7 @@ function Remove-WindowsKey {
     Write-Host ""
     Write-Host " [CẢNH BÁO] Thao tác này sẽ gỡ bỏ key Windows khỏi hệ thống và Registry!" -ForegroundColor Yellow
 
-    $confirm = (Read-Host " Bạn có chắc chắn muốn xóa key Windows không? (Y/N)").Trim().ToUpper()
-    if ($confirm -ne "Y") {
-        Write-Host "`n[ĐÃ HỦY] Không xóa key Windows." -ForegroundColor Cyan
-        Wait-Key
+    if (-not (Confirm-Action -Message "Bạn có chắc chắn muốn xóa key Windows không?")) {
         return
     }
 
@@ -173,10 +210,7 @@ function Remove-OfficeWMI {
         }
 
         Write-Host ""
-        $confirm = (Read-Host " Bạn có chắc chắn muốn xóa tất cả key Office trên không? (Y/N)").Trim().ToUpper()
-        if ($confirm -ne "Y") {
-            Write-Host "`n[ĐÃ HỦY] Không xóa key Office." -ForegroundColor Cyan
-            Wait-Key
+        if (-not (Confirm-Action -Message "Bạn có chắc chắn muốn xóa tất cả key Office trên không?")) {
             return
         }
 
@@ -230,7 +264,7 @@ while ($true) {
         "1" { Run-RamActivation -TargetName "Windows Vĩnh Viễn" -MasArg "/HWID" }
         "2" { Run-RamActivation -TargetName "Office Vĩnh Viễn" -MasArg "/Ohook" }
         "3" { Run-RamActivation -TargetName "Menu Gốc MAS" -MasArg "" }
-        "4" { Start-Process -FilePath "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr" }
+        "4" { Check-WindowsLicense }
         "5" { Check-OfficeWMI }
         "6" { Remove-WindowsKey }
         "7" { Remove-OfficeWMI }
