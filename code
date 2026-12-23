@@ -1,23 +1,65 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
+# Bật TLS 1.2 cho PowerShell 5.1
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+
 # Kỹ thuật nối chuỗi chống cắt link tự động và khớp tên kho Mas-V
 $BaseRaw = "https://raw." + "githubusercontent.com"
 $RepoPath = "/anhduytan2000-netizen/Mas-V/main/code"
 $ScriptUrl = $BaseRaw + $RepoPath
 $MasWebUrl = "https://get." + "activated.win"
 
+function Test-IsAdmin {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Wait-Key {
+    [void](Read-Host "Nhấn Enter để tiếp tục...")
+}
+
 # Tự động xin quyền Quản trị viên (Administrator)
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; irm '$ScriptUrl' | iex`"" -Verb RunAs
-    exit
+if (-not (Test-IsAdmin)) {
+    $argList = @(
+        "-NoProfile"
+        "-ExecutionPolicy", "Bypass"
+        "-Command", "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; irm '$ScriptUrl' | iex"
+    )
+    Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs
+    return
+}
+
+function Get-MasScriptContent {
+    param([string]$Uri)
+
+    try {
+        $content = Invoke-RestMethod -Uri $Uri -ErrorAction Stop
+        if ($content -is [string] -and -not [string]::IsNullOrWhiteSpace($content)) {
+            return $content
+        }
+    } catch {
+        Write-Host " -> Kết nối trực tiếp bị chặn/lỗi ($($_.Exception.Message)), đang thử DoH..." -ForegroundColor DarkYellow
+    }
+
+    $dohUrl = "https://1.1." + "1.1/dns-query"
+    $curlOut = & curl.exe -fsSL --doh-url $dohUrl $Uri 2>$null
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($curlOut)) {
+        return ($curlOut | Out-String)
+    }
+
+    return $null
 }
 
 function Run-RamActivation {
     param (
         [string]$TargetName,
-        [string]$MasArg
+        [string]$MasArg = ""
     )
+
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor DarkGray
     Write-Host " Đang kết nối tới MAS và tự động kích hoạt $TargetName trên RAM..." -ForegroundColor Yellow
@@ -25,52 +67,56 @@ function Run-RamActivation {
     Write-Host "===========================================================================" -ForegroundColor DarkGray
     Write-Host ""
 
-    try {
-        $scriptCode = Invoke-RestMethod -Uri $MasWebUrl -ErrorAction Stop
-    } catch {
-        Write-Host " -> Kết nối trực tiếp bị chặn, đang tự động vượt chặn qua DoH..." -ForegroundColor DarkYellow
-        $dohUrl = "https://1.1." + "1.1/dns-query"
-        $scriptCode = curl.exe -s --doh-url $dohUrl $MasWebUrl | Out-String
-    }
+    $scriptCode = Get-MasScriptContent -Uri $MasWebUrl
 
-    if ($scriptCode) {
-        if ($MasArg -ne "") {
-            & ([scriptblock]::Create($scriptCode)) $MasArg
-        } else {
-            & ([scriptblock]::Create($scriptCode))
-        }
+    if (-not [string]::IsNullOrWhiteSpace($scriptCode)) {
+        try {
+            $sb = [scriptblock]::Create($scriptCode)
+            if ([string]::IsNullOrWhiteSpace($MasArg)) {
+                & $sb
+            } else {
+                & $sb $MasArg
+            }
 
-        Write-Host ""
-        Write-Host "===========================================================================" -ForegroundColor Green
-        Write-Host " [THÀNH CÔNG] Đã hoàn tất kích hoạt $TargetName!" -ForegroundColor Green
-        Write-Host "===========================================================================" -ForegroundColor Green
-        
-        if ($MasArg -eq "/HWID") {
-            Write-Host " Đang mở bảng xác nhận bản quyền Windows..." -ForegroundColor Cyan
-            Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
+            Write-Host ""
+            Write-Host "===========================================================================" -ForegroundColor Green
+            Write-Host " [THÀNH CÔNG] Đã hoàn tất kích hoạt $TargetName!" -ForegroundColor Green
+            Write-Host "===========================================================================" -ForegroundColor Green
+
+            if ($MasArg -eq "/HWID") {
+                Write-Host " Đang mở bảng xác nhận bản quyền Windows..." -ForegroundColor Cyan
+                Start-Process -FilePath "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr"
+            }
+        } catch {
+            Write-Host "`n[LỖI] Thực thi script thất bại: $($_.Exception.Message)" -ForegroundColor Red
         }
     } else {
-        Write-Host "`n[LỖI] Không thể nạp dữ liệu từ kho vào RAM. Vui lòng kiểm tra lại kết nối mạng!" -ForegroundColor Red
+        Write-Host "`n[LỖI] Không thể nạp dữ liệu từ kho vào RAM. Vui lòng kiểm tra mạng/DNS/Firewall!" -ForegroundColor Red
     }
+
     Write-Host ""
-    Pause
+    Wait-Key
 }
 
-# Kiểm tra bản quyền Office trực tiếp qua WMI (Không cần tệp ospp.vbs)
 function Check-OfficeWMI {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Yellow
     Write-Host " TRẠNG THÁI BẢN QUYỀN OFFICE (QUÉT TRỰC TIẾP QUA HỆ THỐNG WMI)" -ForegroundColor Yellow
     Write-Host "===========================================================================" -ForegroundColor Yellow
-    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct | Where-Object { $_.Name -like "*Office*" -and $_.PartialProductKey }
-    
+
+    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "*Office*" -and -not [string]::IsNullOrWhiteSpace($_.PartialProductKey) }
+
     if ($officeLicenses) {
         foreach ($lic in $officeLicenses) {
             $statusText = switch ($lic.LicenseStatus) {
                 0 { "Chưa kích hoạt (Unlicensed)" }
                 1 { "Đã kích hoạt vĩnh viễn / Hợp lệ (Licensed)" }
                 2 { "Đang trong thời gian dùng thử (OOBGrace)" }
+                3 { "Hết hạn dùng thử - OOTGrace" }
+                4 { "Gia hạn - NonGenuineGrace" }
                 5 { "Thông báo hết hạn (Notification)" }
+                6 { "Gia hạn mở rộng (ExtendedGrace)" }
                 default { "Trạng thái khác ($($lic.LicenseStatus))" }
             }
             Write-Host " Tên gói   : $($lic.Name)" -ForegroundColor Cyan
@@ -81,8 +127,9 @@ function Check-OfficeWMI {
     } else {
         Write-Host "`n[THÔNG BÁO] Không tìm thấy gói bản quyền Office nào đang nạp key trên máy!" -ForegroundColor Cyan
     }
+
     Write-Host ""
-    Pause
+    Wait-Key
 }
 
 function Remove-WindowsKey {
@@ -90,33 +137,67 @@ function Remove-WindowsKey {
     Write-Host "===========================================================================" -ForegroundColor Red
     Write-Host " ĐANG TIẾN HÀNH XÓA KEY BẢN QUYỀN WINDOWS..." -ForegroundColor Red
     Write-Host "===========================================================================" -ForegroundColor Red
-    cscript //nologo "$env:windir\system32\slmgr.vbs" /upk
-    cscript //nologo "$env:windir\system32\slmgr.vbs" /cpky
+    Write-Host ""
+    Write-Host " [CẢNH BÁO] Thao tác này sẽ gỡ bỏ key Windows khỏi hệ thống và Registry!" -ForegroundColor Yellow
+
+    $confirm = (Read-Host " Bạn có chắc chắn muốn xóa key Windows không? (Y/N)").Trim().ToUpper()
+    if ($confirm -ne "Y") {
+        Write-Host "`n[ĐÃ HỦY] Không xóa key Windows." -ForegroundColor Cyan
+        Wait-Key
+        return
+    }
+
+    Write-Host ""
+    $slmgr = Join-Path $env:windir "system32\slmgr.vbs"
+    & cscript.exe //nologo $slmgr /upk
+    & cscript.exe //nologo $slmgr /cpky
+
     Write-Host "`n[HOÀN TẤT] Đã gỡ bỏ toàn bộ key Windows khỏi hệ thống và Registry!" -ForegroundColor Green
-    Pause
+    Wait-Key
 }
 
-# Xóa key Office trực tiếp qua WMI (Không cần tìm ospp.vbs)
 function Remove-OfficeWMI {
     Clear-Host
     Write-Host "===========================================================================" -ForegroundColor Red
     Write-Host " ĐANG QUÉT VÀ XÓA KEY BẢN QUYỀN OFFICE TRỰC TIẾP QUA WMI..." -ForegroundColor Red
     Write-Host "===========================================================================" -ForegroundColor Red
-    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct | Where-Object { $_.Name -like "*Office*" -and $_.PartialProductKey }
-    
+
+    $officeLicenses = Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "*Office*" -and -not [string]::IsNullOrWhiteSpace($_.PartialProductKey) }
+
     if ($officeLicenses) {
+        Write-Host ""
+        Write-Host " Các gói Office tìm thấy:" -ForegroundColor Cyan
+        foreach ($lic in $officeLicenses) {
+            Write-Host "  - $($lic.Name) (Đuôi key: $($lic.PartialProductKey))" -ForegroundColor White
+        }
+
+        Write-Host ""
+        $confirm = (Read-Host " Bạn có chắc chắn muốn xóa tất cả key Office trên không? (Y/N)").Trim().ToUpper()
+        if ($confirm -ne "Y") {
+            Write-Host "`n[ĐÃ HỦY] Không xóa key Office." -ForegroundColor Cyan
+            Wait-Key
+            return
+        }
+
+        Write-Host ""
         foreach ($lic in $officeLicenses) {
             Write-Host " -> Đang gỡ bỏ: $($lic.Name) (Đuôi key: $($lic.PartialProductKey))..." -ForegroundColor Yellow
-            Invoke-CimMethod -InputObject $lic -MethodName UninstallProductKey | Out-Null
+            try {
+                Invoke-CimMethod -InputObject $lic -MethodName UninstallProductKey | Out-Null
+            } catch {
+                Write-Host "    [CẢNH BÁO] Không gỡ được qua WMI: $($_.Exception.Message)" -ForegroundColor DarkYellow
+            }
         }
-        Write-Host "`n[HOÀN TẤT] Đã xóa sạch toàn bộ key Office khỏi hệ thống!" -ForegroundColor Green
+        Write-Host "`n[HOÀN TẤT] Đã xử lý danh sách key Office!" -ForegroundColor Green
     } else {
         Write-Host "`n[THÔNG BÁO] Không tìm thấy key Office nào để xóa!" -ForegroundColor Cyan
     }
-    Pause
+
+    Wait-Key
 }
 
-$WinEdition = (Get-CimInstance Win32_OperatingSystem).Caption
+$WinEdition = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
 $Host.UI.RawUI.WindowTitle = "MAS - Quản Lý & Kích Hoạt Trên RAM (anhduytan2000-netizen)"
 
 while ($true) {
@@ -142,18 +223,18 @@ while ($true) {
     Write-Host "    [0] Thoát Chương Trình" -ForegroundColor DarkYellow
     Write-Host "___________________________________________________________________________" -ForegroundColor DarkGray
     Write-Host ""
-    
-    $choice = Read-Host "    Nhập số tương ứng và bấm Enter"
+
+    $choice = (Read-Host "    Nhập số tương ứng và bấm Enter").Trim()
 
     switch ($choice) {
         "1" { Run-RamActivation -TargetName "Windows Vĩnh Viễn" -MasArg "/HWID" }
         "2" { Run-RamActivation -TargetName "Office Vĩnh Viễn" -MasArg "/Ohook" }
         "3" { Run-RamActivation -TargetName "Menu Gốc MAS" -MasArg "" }
-        "4" { Start-Process "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr" }
+        "4" { Start-Process -FilePath "wscript.exe" -ArgumentList "//nologo `"$env:windir\system32\slmgr.vbs`" /xpr" }
         "5" { Check-OfficeWMI }
         "6" { Remove-WindowsKey }
         "7" { Remove-OfficeWMI }
-        "0" { exit }
+        "0" { return }
         default {
             Write-Host "Lựa chọn không hợp lệ! Vui lòng nhập số từ 0 đến 7." -ForegroundColor Red
             Start-Sleep -Seconds 1
